@@ -55,6 +55,7 @@ static bool CastRstringToVarchar(Vector &source, Vector &result, idx_t count, Ca
 	// FIXME: Rewrite properly with shared pointers
 	auto wrapper_ = make_uniq<DBWrapper>();
 	DBWrapper *wrapper = wrapper_.get();
+	wrapper->environment_scan = environment_scan;
 	wrapper->allow_extensions = allow_extensions;
 
 	try {

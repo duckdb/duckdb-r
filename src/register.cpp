@@ -94,6 +94,10 @@ using namespace duckdb;
 
 unique_ptr<TableRef> duckdb::EnvironmentScanReplacement(ClientContext &context, ReplacementScanInput &input,
                                                         optional_ptr<ReplacementScanData> data_p) {
+	// A task can bind a view too, but only R's thread may look up bindings or force promises.
+	if (!OnRThread()) {
+		return nullptr;
+	}
 	auto &data = (ReplacementDataDBWrapper &)*data_p;
 	auto db_wrapper = data.wrapper;
 

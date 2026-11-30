@@ -1,5 +1,22 @@
 skip_if_not_installed("nanoarrow")
 
+test_that("dbSendQueryArrow() resolves views over rebound R data frames", {
+  con <- local_con(drv = duckdb(environment_scan = TRUE))
+
+  x <- data.frame(a = 2L)
+  dbExecute(con, "CREATE VIEW v AS SELECT * FROM x")
+
+  query <- function() {
+    res <- dbSendQueryArrow(con, "FROM v")
+    on.exit(dbClearResult(res))
+    as.data.frame(dbFetchArrowChunk(res))
+  }
+  expect_equal(query(), x)
+
+  x <- data.frame(a = 7L)
+  expect_equal(query(), x)
+})
+
 test_that("dbSendQueryArrow() returns a duckdb_result_arrow", {
   con <- local_con()
   dbExecute(con, "CREATE TABLE t (a INTEGER, b VARCHAR)")

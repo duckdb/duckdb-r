@@ -120,11 +120,47 @@ struct DBWrapper {
 	duckdb::unique_ptr<DuckDB> db;
 	arrow_scans_t arrow_scans;
 	mutex lock;
-	cpp11::sexp env;
-	cpp11::sexp registered_dfs;
+	// Borrowed from the active EnvironmentScanScope, which protects both R objects.
+	SEXP env = R_NilValue;
+	SEXP registered_dfs = R_NilValue;
 	// The conversion options of the connection that set `env`, for the environment scan
 	const ConvertOpts *env_convert_opts = nullptr;
+	bool environment_scan = false;
 	bool allow_extensions = true;
+};
+
+// Only installed while R calls the engine. Restoring the previous state also permits a
+// callback to bind a relation on another connection to the same database.
+class EnvironmentScanScope {
+public:
+	EnvironmentScanScope(std::shared_ptr<DBWrapper> db_p, SEXP env_p, const ConvertOpts &convert_opts_p)
+	    : db(std::move(db_p)), convert_opts(convert_opts_p), env(db->environment_scan ? env_p : R_NilValue),
+	      registered_dfs(cpp11::safe[Rf_cons](R_NilValue, R_NilValue)), previous_env(db->env),
+	      previous_registered_dfs(db->registered_dfs), previous_convert_opts(db->env_convert_opts) {
+		db->env = env;
+		db->registered_dfs = registered_dfs;
+		db->env_convert_opts = &convert_opts;
+	}
+	~EnvironmentScanScope() {
+		db->env = previous_env;
+		db->registered_dfs = previous_registered_dfs;
+		db->env_convert_opts = previous_convert_opts;
+	}
+	EnvironmentScanScope(const EnvironmentScanScope &) = delete;
+	EnvironmentScanScope &operator=(const EnvironmentScanScope &) = delete;
+
+	SEXP RegisteredDataFrames() const {
+		return registered_dfs;
+	}
+
+private:
+	std::shared_ptr<DBWrapper> db;
+	const ConvertOpts convert_opts;
+	cpp11::sexp env;
+	cpp11::sexp registered_dfs;
+	SEXP previous_env;
+	SEXP previous_registered_dfs;
+	const ConvertOpts *previous_convert_opts;
 };
 
 template <class T>
@@ -253,11 +289,18 @@ void RecordRThread();
 
 struct RStatement {
 	RStatement() = delete;
-	explicit RStatement(duckdb::unique_ptr<PreparedStatement> stmt_p) : stmt(std::move(stmt_p)) {
+	RStatement(duckdb::unique_ptr<PreparedStatement> stmt_p, const std::shared_ptr<DBWrapper> &db_p, SEXP env_p,
+	           const ConvertOpts &convert_opts_p)
+	    : stmt(std::move(stmt_p)), db(db_p), env(env_p), env_convert_opts(convert_opts_p) {
 	}
 	~RStatement();
 	duckdb::unique_ptr<PreparedStatement> stmt;
 	vector<Value> parameters;
+	std::weak_ptr<DBWrapper> db;
+	// Protected by the statement external pointer, so a caller frame containing its
+	// own result remains a collectable R cycle rather than a C++ preservation root.
+	SEXP env;
+	const ConvertOpts env_convert_opts;
 };
 
 typedef cpp11::external_pointer<RStatement> stmt_eptr_t;
