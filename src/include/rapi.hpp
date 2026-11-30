@@ -116,15 +116,65 @@ namespace duckdb {
 
 typedef unordered_map<std::string, cpp11::list> arrow_scans_t;
 
+class EnvironmentScanScope;
+
+// Shared with the engine so a stream can keep scans usable after disconnect.
+struct EnvironmentScanState {
+	EnvironmentScanScope *active = nullptr;
+};
+
 struct DBWrapper {
 	duckdb::unique_ptr<DuckDB> db;
 	arrow_scans_t arrow_scans;
 	mutex lock;
+	std::shared_ptr<EnvironmentScanState> environment_scan;
+	bool allow_extensions = true;
+};
+
+// Only installed while R calls the engine. Restoring the previous scope also permits a
+// callback to bind a relation on another connection to the same database.
+class EnvironmentScanScope {
+public:
+	EnvironmentScanScope(const std::shared_ptr<EnvironmentScanState> &state_p, SEXP env_p,
+	                     const ConvertOpts &convert_opts_p)
+	    : state(state_p), convert_opts(convert_opts_p), env(state ? env_p : R_NilValue) {
+		if (state) {
+			registered_dfs = cpp11::safe[Rf_cons](R_NilValue, R_NilValue);
+			previous = state->active;
+			state->active = this;
+		}
+	}
+	~EnvironmentScanScope() {
+		if (state) {
+			state->active = previous;
+		}
+	}
+	EnvironmentScanScope(const EnvironmentScanScope &) = delete;
+	EnvironmentScanScope &operator=(const EnvironmentScanScope &) = delete;
+
+	SEXP RegisteredDataFrames() const {
+		return registered_dfs;
+	}
+
+	SEXP Environment() const {
+		return env;
+	}
+
+	const ConvertOpts &ConversionOptions() const {
+		return convert_opts;
+	}
+
+	void RegisterDataFrame(SEXP df) {
+		SEXP node = Rf_cons(df, CDR(registered_dfs));
+		SETCDR(registered_dfs, node);
+	}
+
+private:
+	std::shared_ptr<EnvironmentScanState> state;
+	const ConvertOpts convert_opts;
 	cpp11::sexp env;
 	cpp11::sexp registered_dfs;
-	// The conversion options of the connection that set `env`, for the environment scan
-	const ConvertOpts *env_convert_opts = nullptr;
-	bool allow_extensions = true;
+	EnvironmentScanScope *previous = nullptr;
 };
 
 template <class T>
@@ -253,11 +303,18 @@ void RecordRThread();
 
 struct RStatement {
 	RStatement() = delete;
-	explicit RStatement(duckdb::unique_ptr<PreparedStatement> stmt_p) : stmt(std::move(stmt_p)) {
+	RStatement(duckdb::unique_ptr<PreparedStatement> stmt_p, const std::shared_ptr<EnvironmentScanState> &scan_p,
+	           SEXP env_p, const ConvertOpts &convert_opts_p)
+	    : stmt(std::move(stmt_p)), environment_scan(scan_p), env(env_p), env_convert_opts(convert_opts_p) {
 	}
 	~RStatement();
 	duckdb::unique_ptr<PreparedStatement> stmt;
 	vector<Value> parameters;
+	std::shared_ptr<EnvironmentScanState> environment_scan;
+	// Protected by the statement external pointer, so a caller frame containing its
+	// own result remains a collectable R cycle rather than a C++ preservation root.
+	SEXP env;
+	const ConvertOpts env_convert_opts;
 };
 
 typedef cpp11::external_pointer<RStatement> stmt_eptr_t;
@@ -429,7 +486,11 @@ unique_ptr<TableRef> EnvironmentScanReplacement(ClientContext &context, Replacem
                                                 optional_ptr<ReplacementScanData> data);
 
 struct ReplacementDataDBWrapper : public ReplacementScanData {
-	DBWrapper *wrapper;
+	std::weak_ptr<DBWrapper> wrapper;
+};
+
+struct ReplacementDataEnvironmentScan : public ReplacementScanData {
+	std::shared_ptr<EnvironmentScanState> state;
 };
 
 cpp11::strings StringsToSexp(vector<std::string> s);

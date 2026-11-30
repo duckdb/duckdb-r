@@ -94,21 +94,25 @@ using namespace duckdb;
 
 unique_ptr<TableRef> duckdb::EnvironmentScanReplacement(ClientContext &context, ReplacementScanInput &input,
                                                         optional_ptr<ReplacementScanData> data_p) {
-	auto &data = (ReplacementDataDBWrapper &)*data_p;
-	auto db_wrapper = data.wrapper;
-
-	// The conversion options of the connection running the query,
-	// read before this scan runs R code, which could reset them.
-	auto convert_opts = db_wrapper->env_convert_opts;
-	const bool experimental = convert_opts && convert_opts->experimental == ConvertOpts::ExperimentalFeatures::ENABLED;
-	const bool map_list_of = convert_opts && convert_opts->map == ConvertOpts::MapShape::LIST_OF;
+	// A task can bind a view too, but only R's thread may look up bindings or force promises.
+	if (!OnRThread()) {
+		return nullptr;
+	}
+	auto &data = static_cast<ReplacementDataEnvironmentScan &>(*data_p);
+	auto scope = data.state->active;
+	if (!scope) {
+		return nullptr;
+	}
+	const auto &convert_opts = scope->ConversionOptions();
+	const bool experimental = convert_opts.experimental == ConvertOpts::ExperimentalFeatures::ENABLED;
+	const bool map_list_of = convert_opts.map == ConvertOpts::MapShape::LIST_OF;
 
 	// The binder holds the client context lock across this, and looking the name
 	// up forces a promise -- arbitrary R code, and with it a garbage collection.
 	RCallbackScope callback_scope;
 
 	auto table_name_symbol = cpp11::safe[Rf_install](input.table_name.c_str());
-	SEXP rho = db_wrapper->env;
+	SEXP rho = scope->Environment();
 	if (TYPEOF(rho) != ENVSXP) {
 		return nullptr;
 	}
@@ -137,8 +141,7 @@ unique_ptr<TableRef> duckdb::EnvironmentScanReplacement(ClientContext &context, 
 	}
 
 	// Avoid garbage collection of data frame
-	SEXP node = Rf_cons(df, CDR(db_wrapper->registered_dfs));
-	SETCDR(db_wrapper->registered_dfs, node);
+	scope->RegisterDataFrame(df);
 
 	UNPROTECT(1);
 
@@ -529,7 +532,10 @@ unique_ptr<TableRef> duckdb::ArrowScanReplacement(ClientContext &context, Replac
                                                   optional_ptr<ReplacementScanData> data_p) {
 	auto table_name = input.table_name;
 	ReplacementDataDBWrapper &data = static_cast<ReplacementDataDBWrapper &>(*data_p);
-	auto db_wrapper = data.wrapper;
+	auto db_wrapper = data.wrapper.lock();
+	if (!db_wrapper) {
+		return nullptr;
+	}
 	lock_guard<mutex> arrow_scans_lock(db_wrapper->lock);
 	const auto &arrow_scans = db_wrapper->arrow_scans;
 	for (auto e = arrow_scans.find(table_name); e != arrow_scans.end(); ++e) {

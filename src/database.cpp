@@ -52,9 +52,7 @@ static bool CastRstringToVarchar(Vector &source, Vector &result, idx_t count, Ca
 		}
 	}
 
-	// FIXME: Rewrite properly with shared pointers
-	auto wrapper_ = make_uniq<DBWrapper>();
-	DBWrapper *wrapper = wrapper_.get();
+	auto wrapper = std::make_shared<DBWrapper>();
 	wrapper->allow_extensions = allow_extensions;
 
 	try {
@@ -63,8 +61,9 @@ static bool CastRstringToVarchar(Vector &source, Vector &result, idx_t count, Ca
 		config.replacement_scans.emplace_back(ArrowScanReplacement, std::move(data1));
 
 		if (environment_scan) {
-			auto data2 = make_uniq<ReplacementDataDBWrapper>();
-			data2->wrapper = wrapper;
+			auto data2 = make_uniq<ReplacementDataEnvironmentScan>();
+			wrapper->environment_scan = std::make_shared<EnvironmentScanState>();
+			data2->state = wrapper->environment_scan;
 			config.replacement_scans.emplace_back(EnvironmentScanReplacement, std::move(data2));
 		}
 		wrapper->db = make_uniq<DuckDB>(dbdirchar, &config);
@@ -99,10 +98,7 @@ static bool CastRstringToVarchar(Vector &source, Vector &result, idx_t count, Ca
 
 	context.transaction.Commit();
 
-	auto dual = new DBWrapperDual(wrapper_.release());
-	wrapper = nullptr;
-
-	return db_eptr_t(dual);
+	return db_eptr_t(new DBWrapperDual(std::move(wrapper)));
 }
 
 [[cpp11::register]] bool rapi_lock(duckdb::db_eptr_t dual) {

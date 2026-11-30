@@ -25,6 +25,9 @@ The wrappers are [`src/include/rapi.hpp`](/src/include/rapi.hpp)'s.
 * A relation wraps `RelationWrapper`: one `Relation` ([`altrep/`](/handbook/architecture/glue/altrep/README.md)).
 
 A prepared statement holds the context it was made on only through a `weak_ptr`.
+With environment scans enabled, a statement retains the R environment where it was prepared for later execution and parameter binding.
+The external pointer protects that environment through R's garbage collector, and clearing the result releases the reference.
+The scan state is shared with the engine, so parameter binding can still scan that environment while an exported Arrow stream keeps the context alive after disconnect.
 An `RQueryResult` holds the context its statement ran on through a `shared_ptr`, taken at execute time,
 and so does the Arrow stream over it.
 A context holds its instance, which is the lifetime fact everything below turns on.
