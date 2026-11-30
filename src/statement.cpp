@@ -131,16 +131,13 @@ static void CheckStatement(const duckdb::stmt_eptr_t &stmt, const char *context)
 }
 
 static cpp11::list construct_retlist(duckdb::unique_ptr<PreparedStatement> stmt, const string &query, idx_t n_param,
-                                     const ConnWrapper &conn, SEXP env, SEXP registered_dfs) {
+                                     const ConnWrapper &conn, const EnvironmentScanScope &environment_scope) {
 	cpp11::writable::list retlist;
 	retlist.reserve(8);
 	retlist.push_back({"str"_nm = query});
 
-	if (!conn.db->environment_scan) {
-		env = R_NilValue;
-	}
-	cpp11::writable::list prot = {env, registered_dfs};
-	auto stmtholder = make_uniq<RStatement>(std::move(stmt), conn.db, env, conn.convert_opts);
+	SEXP env = environment_scope.Environment();
+	auto stmtholder = make_uniq<RStatement>(std::move(stmt), conn.db->environment_scan, env, conn.convert_opts);
 
 	retlist.push_back({"type"_nm = StatementTypeToString(stmtholder->stmt->GetStatementType())});
 	retlist.push_back({"names"_nm = cpp11::as_sexp(IdentifiersToStrings(stmtholder->stmt->GetNames()))});
@@ -157,8 +154,8 @@ static cpp11::list construct_retlist(duckdb::unique_ptr<PreparedStatement> stmt,
 	retlist.push_back({"n_param"_nm = n_param});
 	retlist.push_back(
 	    {"return_type"_nm = StatementReturnTypeToString(stmtholder->stmt->GetStatementProperties().return_type)});
-	retlist.push_back({"registered_dfs"_nm = registered_dfs});
-	retlist.push_back({"ref"_nm = stmt_eptr_t(stmtholder.release(), true, true, prot)});
+	retlist.push_back({"registered_dfs"_nm = environment_scope.RegisteredDataFrames()});
+	retlist.push_back({"ref"_nm = stmt_eptr_t(stmtholder.release(), true, true, env)});
 
 	return retlist;
 }
@@ -176,7 +173,7 @@ static cpp11::list construct_retlist(duckdb::unique_ptr<PreparedStatement> stmt,
 	// if another query is already executing, providing fast failure instead of deadlock.
 	ScopedInterruptHandler signal_handler(conn->conn->context);
 
-	EnvironmentScanScope environment_scope(conn->db, env, conn->convert_opts);
+	EnvironmentScanScope environment_scope(conn->db->environment_scan, env, conn->convert_opts);
 
 	vector<unique_ptr<SQLStatement>> statements;
 	try {
@@ -275,7 +272,7 @@ static cpp11::list construct_retlist(duckdb::unique_ptr<PreparedStatement> stmt,
 		rapi_error_with_context("rapi_prepare", error);
 	}
 	auto n_param = stmt->GetParameterCount();
-	return construct_retlist(std::move(stmt), query, n_param, *conn, env, environment_scope.RegisteredDataFrames());
+	return construct_retlist(std::move(stmt), query, n_param, *conn, environment_scope);
 }
 
 static SEXP rapi_execute_impl(RStatement *stmt, const duckdb::ConvertOpts &convert_opts, bool allow_stream_result);
@@ -344,6 +341,8 @@ static SEXP rapi_execute_impl(RStatement *stmt, const duckdb::ConvertOpts &conve
 
 		// Protection error is flagged by rchk
 		cpp11::sexp res = rapi_execute_impl(stmt.get(), convert_opts, allow_stream_result);
+		// Rebinding can force a promise that clears this result.
+		CheckStatement(stmt, "rapi_bind");
 		out.push_back(res);
 	}
 
@@ -460,17 +459,11 @@ static SEXP rapi_execute_impl(RStatement *stmt, const duckdb::ConvertOpts &conve
 		EndOpenResults(*context);
 	}
 	ScopedInterruptHandler signal_handler(context);
-	auto db = stmt->db.lock();
-	if (!db) {
-		rapi_error_with_context("rapi_execute",
-		                        ErrorData(InvalidInputException(
-		                            "Attempting to execute a prepared statement after its connection was closed!")));
-	}
 	// Views and parameterized statements can bind again during Submit/Execute. Use the
 	// original caller's environment and connection options, including for a later dbBind().
 	// A fresh list protects frames only until the bound scans take ownership, so repeated
 	// executions do not retain every previously resolved data frame.
-	EnvironmentScanScope environment_scope(std::move(db), stmt->env, stmt->env_convert_opts);
+	EnvironmentScanScope environment_scope(stmt->environment_scan, stmt->env, stmt->env_convert_opts);
 
 	// A streamed result is submitted, and runs as it is read. Whether it streams is decided by the statement as
 	// written, because a prepared execution reports the EXECUTE that runs it, as the engine's own ADBC driver does

@@ -701,7 +701,7 @@ bool constant_expression_is_not_null(duckdb::expr_extptr_t expr) {
 	// to wrap the query in a CTE that bakes in the data frame pointer, so
 	// subsequent binds (e.g. during materialization) do not need to look up
 	// the data frame from the environment again.
-	EnvironmentScanScope environment_scope(con->db, env, con->convert_opts);
+	EnvironmentScanScope environment_scope(con->db->environment_scan, env, con->convert_opts);
 
 	auto rel = con->conn->RelationFromQuery(sql);
 	cpp11::writable::list prot = {environment_scope.RegisteredDataFrames()};

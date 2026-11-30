@@ -75,6 +75,22 @@ test_that("Binding a view query retains its preparation environment", {
   expect_equal(dbFetch(res), data.frame(a = 9L))
 })
 
+test_that("Binding stops if an environment scan clears the result", {
+  con <- local_con(drv = duckdb(environment_scan = TRUE))
+  x <- data.frame(a = 2L)
+  dbExecute(con, "CREATE VIEW v AS SELECT * FROM x")
+  res <- dbSendQuery(con, "SELECT a + ?::INTEGER AS a FROM v")
+  withr::defer(if (dbIsValid(res)) dbClearResult(res))
+
+  delayedAssign("x", {
+    dbClearResult(res)
+    data.frame(a = 7L)
+  })
+
+  expect_error(dbBind(res, list(c(1L, 2L))), "Invalid statement")
+  expect_false(dbIsValid(res))
+})
+
 test_that("A result does not keep its calling environment alive after collection", {
   con <- local_con(drv = duckdb(environment_scan = TRUE))
   finalized <- FALSE
