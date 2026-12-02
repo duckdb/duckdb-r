@@ -66,17 +66,15 @@ duckdb_fetch_record_batch(res, chunk_size = 1e+06)
 
 \item{chunk_size}{The chunk size}
 
-\item{params}{For \code{dbBind()}, a list of values, named or unnamed,
-or a data frame, with one element/column per query parameter.
-For \code{dbBindArrow()}, values as a nanoarrow stream,
-with one column per query parameter.}
+\item{params}{For \code{dbBind()}, a list of values, named or unnamed, or a data frame,
+with one element/column per query parameter.
+For \code{dbBindArrow()}, values as a nanoarrow stream, with one column per query parameter.}
 
 \item{...}{Other arguments passed on to methods.}
 
-\item{n}{maximum number of records to retrieve per fetch. Use \code{n = -1}
-or \code{n = Inf}
-to retrieve all pending records.  Some implementations may recognize other
-special values.}
+\item{n}{maximum number of records to retrieve per fetch.
+Use \code{n = -1} or \code{n = Inf} to retrieve all pending records.
+Some implementations may recognize other special values.}
 
 \item{dbObj}{An object inheriting from class \link[=duckdb_result-class]{duckdb_result}.}
 

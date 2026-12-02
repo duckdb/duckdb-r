@@ -107,14 +107,14 @@
 \arguments{
 \item{conn}{A \link[=duckdb_connection-class]{duckdb_connection} object as returned by \code{\link[DBI:dbConnect]{DBI::dbConnect()}}}
 
-\item{name}{The table name, passed on to \code{\link[DBI:dbQuoteIdentifier]{dbQuoteIdentifier()}}. Options are:
+\item{name}{The table name, passed on to \code{\link[DBI:dbQuoteIdentifier]{dbQuoteIdentifier()}}.
+Options are:
 \itemize{
-\item a character string with the unquoted DBMS table name,
-e.g. \code{"table_name"},
+\item a character string with the unquoted DBMS table name, e.g. \code{"table_name"},
 \item a call to \code{\link[DBI:Id]{Id()}} with components to the fully qualified table name,
 e.g. \code{Id(schema = "my_schema", table = "table_name")}
-\item a call to \code{\link[DBI:SQL]{SQL()}} with the quoted and fully qualified table name
-given verbatim, e.g. \code{SQL('"my_schema"."table_name"')}
+\item a call to \code{\link[DBI:SQL]{SQL()}} with the quoted and fully qualified table name given verbatim,
+e.g. \code{SQL('"my_schema"."table_name"')}
 }}
 
 \item{value}{A \link{data.frame} (or coercible to data.frame).}
@@ -129,10 +129,9 @@ given verbatim, e.g. \code{SQL('"my_schema"."table_name"')}
 
 \item{statement}{a character string containing SQL.}
 
-\item{params}{For \code{dbBind()}, a list of values, named or unnamed,
-or a data frame, with one element/column per query parameter.
-For \code{dbBindArrow()}, values as a nanoarrow stream,
-with one column per query parameter.}
+\item{params}{For \code{dbBind()}, a list of values, named or unnamed, or a data frame,
+with one element/column per query parameter.
+For \code{dbBindArrow()}, values as a nanoarrow stream, with one column per query parameter.}
 
 \item{arrow}{Whether the query should be returned as an Arrow Table}
 

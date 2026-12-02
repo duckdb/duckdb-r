@@ -65,18 +65,16 @@
 \arguments{
 \item{res}{An object inheriting from \link[DBI:DBIResult-class]{DBI::DBIResult}.}
 
-\item{params}{For \code{dbBind()}, a list of values, named or unnamed,
-or a data frame, with one element/column per query parameter.
-For \code{dbBindArrow()}, values as a nanoarrow stream,
-with one column per query parameter.}
+\item{params}{For \code{dbBind()}, a list of values, named or unnamed, or a data frame,
+with one element/column per query parameter.
+For \code{dbBindArrow()}, values as a nanoarrow stream, with one column per query parameter.}
 
 \item{...}{Other arguments passed on to methods.}
 
 \item{chunk_size}{The chunk size in rows used when pulling Arrow batches from DuckDB.}
 
 \item{dbObj}{An object inheriting from \link[DBI:DBIObject-class]{DBIObject},
-i.e. \link[DBI:DBIDriver-class]{DBIDriver}, \link[DBI:DBIConnection-class]{DBIConnection},
-or a \link[DBI:DBIResult-class]{DBIResult}}
+i.e. \link[DBI:DBIDriver-class]{DBIDriver}, \link[DBI:DBIConnection-class]{DBIConnection}, or a \link[DBI:DBIResult-class]{DBIResult}}
 
 \item{object}{Any R object}
 }
