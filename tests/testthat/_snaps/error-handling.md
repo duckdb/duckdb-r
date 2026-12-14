@@ -32,7 +32,7 @@
     Code
       dbGetQuery(con, "SELECT missing_column")
     Condition
-      Error in `dbSendQuery()`:
+      Error in `.local()`:
       ! Binder Error: Referenced column "missing_column" was not found because the FROM clause is missing
       
       LINE 1: SELECT missing_column

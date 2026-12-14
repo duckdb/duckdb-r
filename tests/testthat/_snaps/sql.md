@@ -19,7 +19,7 @@
     Code
       sql_exec("INVALID SQL SYNTAX")
     Condition
-      Error in `dbSendQuery()`:
+      Error in `sql_exec()`:
       ! Parser Error: syntax error at or near "INVALID"
       
       LINE 1: INVALID SQL SYNTAX
