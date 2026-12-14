@@ -51,7 +51,7 @@
     Code
       dbGetQuery(con, "FROM df_classed")
     Condition
-      Error in `dbSendQuery()`:
+      Error in `.local()`:
       ! Invalid Input Error: Can't pass a matrix or array that carries a class to DuckDB. Affected column: `m` (class `Date`).
       i Context: rapi_prepare
       i Error type: INVALID_INPUT
