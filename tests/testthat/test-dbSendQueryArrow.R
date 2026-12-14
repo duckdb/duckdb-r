@@ -1,5 +1,22 @@
 skip_if_not_installed("nanoarrow")
 
+test_that("dbSendQueryArrow() resolves views over rebound R data frames", {
+  con <- local_con(drv = duckdb(environment_scan = TRUE))
+
+  x <- data.frame(a = 2L)
+  dbExecute(con, "CREATE VIEW v AS SELECT * FROM x")
+
+  query <- function() {
+    res <- dbSendQueryArrow(con, "FROM v")
+    on.exit(dbClearResult(res))
+    as.data.frame(dbFetchArrowChunk(res))
+  }
+  expect_equal(query(), x)
+
+  x <- data.frame(a = 7L)
+  expect_equal(query(), x)
+})
+
 test_that("dbSendQueryArrow() returns a duckdb_result_arrow", {
   con <- local_con()
   dbExecute(con, "CREATE TABLE t (a INTEGER, b VARCHAR)")
@@ -127,6 +144,37 @@ test_that("dbBind() with one row of parameters streams the Arrow result", {
   dbBind(res, list(5000000))
   expect_equal(dbFetchArrowChunk(res, chunk_size = 1024)$length, 1024L)
   expect_error(dbFetchArrowChunk(res, chunk_size = 6000000), "late")
+})
+
+test_that("An exported Arrow stream keeps its context open for dbBind()", {
+  con <- dbConnect(duckdb(shared_home = FALSE))
+  withr::defer(if (dbIsValid(con)) dbDisconnect(con))
+  res <- dbSendQueryArrow(con, "SELECT i FROM range(?::INTEGER) t(i)")
+  withr::defer(dbClearResult(res))
+  dbBind(res, list(10L))
+  stream <- dbFetchArrow(res, chunk_size = 2L)
+  withr::defer(nanoarrow::nanoarrow_pointer_release(stream))
+
+  dbDisconnect(con)
+  dbBind(res, list(20L))
+  expect_equal(nrow(as.data.frame(dbFetchArrowChunk(res))), 20L)
+})
+
+test_that("An exported Arrow stream keeps environment scans available to dbBind()", {
+  con <- dbConnect(duckdb(environment_scan = TRUE, shared_home = FALSE))
+  withr::defer(if (dbIsValid(con)) dbDisconnect(con))
+  x <- data.frame(a = 2L)
+  dbExecute(con, "CREATE VIEW v AS SELECT * FROM x")
+  res <- dbSendQueryArrow(con, "SELECT a + ?::INTEGER AS a FROM v")
+  withr::defer(dbClearResult(res))
+  dbBind(res, list(1L))
+  stream <- dbFetchArrow(res)
+  withr::defer(nanoarrow::nanoarrow_pointer_release(stream))
+
+  dbDisconnect(con)
+  x <- data.frame(a = 7L)
+  dbBind(res, list(2L))
+  expect_equal(as.data.frame(dbFetchArrowChunk(res)), data.frame(a = 9L))
 })
 
 test_that("a timeout is reported on every read, not as an invalidation by another statement", {

@@ -36,6 +36,97 @@ test_that("Data frame scan fetches from the correct environment", {
   expect_equal(dbGetQuery(con, "FROM x"), x)
 })
 
+test_that("Views scan data frames from the query's calling environment", {
+  con <- local_con(drv = duckdb(environment_scan = TRUE))
+
+  x <- data.frame(a = 2L)
+  dbExecute(con, "CREATE VIEW v AS SELECT * FROM x")
+  expect_equal(dbGetQuery(con, "FROM v"), x)
+
+  x <- data.frame(a = 7L)
+  expect_equal(dbGetQuery(con, "FROM v"), x)
+
+  query <- function() {
+    x <- data.frame(a = 11L)
+    dbGetQuery(con, "FROM v")
+  }
+  expect_equal(query(), data.frame(a = 11L))
+  expect_equal(dbGetQuery(con, "FROM v"), x)
+
+  dbExecute(con, "CREATE TABLE x AS SELECT 13::INTEGER AS a")
+  expect_equal(dbGetQuery(con, "FROM v"), data.frame(a = 13L))
+})
+
+test_that("Binding a view query retains its preparation environment", {
+  con <- local_con(drv = duckdb(environment_scan = TRUE))
+
+  x <- data.frame(a = 2L)
+  dbExecute(con, "CREATE VIEW v AS SELECT * FROM x")
+  res <- local({
+    x <- data.frame(a = 7L)
+    dbSendQuery(con, "SELECT a + ?::INTEGER AS a FROM v")
+  })
+  withr::defer(dbClearResult(res))
+  gc()
+
+  dbBind(res, list(1L))
+  expect_equal(dbFetch(res), data.frame(a = 8L))
+  dbBind(res, list(2L))
+  expect_equal(dbFetch(res), data.frame(a = 9L))
+})
+
+test_that("Binding stops if an environment scan clears the result", {
+  con <- local_con(drv = duckdb(environment_scan = TRUE))
+  x <- data.frame(a = 2L)
+  dbExecute(con, "CREATE VIEW v AS SELECT * FROM x")
+  res <- dbSendQuery(con, "SELECT a + ?::INTEGER AS a FROM v")
+  withr::defer(if (dbIsValid(res)) dbClearResult(res))
+
+  delayedAssign("x", {
+    dbClearResult(res)
+    data.frame(a = 7L)
+  })
+
+  expect_error(dbBind(res, list(c(1L, 2L))), "Invalid statement")
+  expect_false(dbIsValid(res))
+})
+
+test_that("A result does not keep its calling environment alive after collection", {
+  con <- local_con(drv = duckdb(environment_scan = TRUE))
+  finalized <- FALSE
+  mark_finalized <- function(e) finalized <<- TRUE
+
+  local({
+    x <- data.frame(a = 1L)
+    res <- dbSendQuery(con, "FROM x")
+    reg.finalizer(environment(), mark_finalized)
+    invisible(NULL)
+  })
+  gc()
+  gc()
+
+  expect_true(finalized)
+})
+
+test_that("Clearing a result releases its preparation environment", {
+  con <- local_con(drv = duckdb(environment_scan = TRUE))
+  finalized <- FALSE
+  mark_finalized <- function(e) finalized <<- TRUE
+
+  res <- local({
+    x <- data.frame(a = 1L)
+    reg.finalizer(environment(), mark_finalized)
+    dbSendQuery(con, "SELECT a + ?::INTEGER AS a FROM x")
+  })
+  gc()
+  expect_false(finalized)
+
+  dbClearResult(res)
+  gc()
+  gc()
+  expect_true(finalized)
+})
+
 test_that("Function hides data frame", {
   con <- local_con(drv = duckdb(environment_scan = TRUE))
 
@@ -187,4 +278,7 @@ test_that("Data frame scan honors `map = \"list_of\"` as `duckdb_register()` doe
     dbGetQuery(con, sql("df"))$m,
     "STRUCT(\"key\" VARCHAR, \"value\" DOUBLE)[]"
   )
+
+  dbExecute(con, "CREATE VIEW v AS SELECT * FROM df")
+  expect_equal(dbGetQuery(con, sql("v")), dbGetQuery(con, sql("reg")))
 })
